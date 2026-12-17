@@ -12,6 +12,106 @@ using TestItemRunner
     using Fathom
     using CairoMakie.Makie.Distributions
     using LaTeXStrings
+
+    flat(a::Attributes, p = "") = reduce(vcat, (flat(a[k], "$p.$k") for k in sort!(collect(keys(a)))); init = [p => "Attributes"])
+    flat(x, p = "") = [p => repr(to_value(x))]
+end
+
+@testitem "Theme presets" setup = [Setup] tags = [:theme] begin
+    @test flat(fathom(:serif; fonts = :sans)) == flat(fathom())  # explicit fonts beat a preset
+    @test flat(fathom(:dark, :serif)) == flat(fathom(:serif, :dark))
+    @test fathom(:serif).fonts.regular[] == Fathom.fathomfonts(:serif).regular[]
+    @test_throws MethodError fathom(:notanoption)
+    thm = Fathom._fathom(; linewidth = 1, ticksize = 2, tickwidth = 0.5)
+    @test thm.linewidth[] == 1
+    @test thm.Axis.xticksize[] == thm.Axis.yticksize[] == 2
+    @test thm.Axis.xtickwidth[] == thm.Axis.ytickwidth[] == 0.5
+end
+
+@testitem "Nature style" setup = [Setup] tags = [:theme, :nature] begin
+    using Fathom: pt, mm
+    @test pt ≈ 4 / 3 && mm ≈ 72 / 25.4 * 4 / 3
+    @test Fathom._floorsize((360 * 0.7, 252.28)) == (252, 252)
+    thm = fathom(:nature)
+    @test thm.fonts.regular[] == Fathom.fathomfonts().regular[]  # Fathom's default fonts
+    @test thm.palette.color[] == Makie.wong_colors()
+    @test thm.palette.patchcolor[] == [(c, 0.5) for c in Makie.wong_colors()] && thm.patchstrokewidth[] == 0.5pt
+    @test !thm.Axis.topspinevisible[] && !thm.Axis.rightspinevisible[]
+    @test thm.Axis.xtickalign[] == thm.Axis.ytickalign[] == 0
+    @test thm.Axis3.xtickcolor[] == thm.Axis3.ztickcolor[]  # Axis3 untouched
+    @test !haskey(thm[:Ziggurat], :fillalpha)  # Fathom recipes keep fillalpha = 0.5 by design
+    dn = fathom(:dark, :nature)
+    @test flat(dn) == flat(fathom(:nature, :dark))
+    @test dn.Axis.leftspinecolor[] == dn.Axis.xtickcolor[] == fathom(:dark).Axis.leftspinecolor[]
+    @test fathom(:nature; fonts = :serif).fonts.regular[] == Fathom.fathomfonts(:serif).regular[]
+    @test fathom(:nature; fonts = :helvetica).fonts.regular[] == "TeX Gyre Heros Makie"
+    ns = fathom(:nature, :serif)  # :serif sets the fonts; :nature sizes stay
+    @test ns.fontsize[] == 6pt && occursin("STIX", ns.fonts.regular[])
+
+    sizes = with_theme(thm) do  # realized sizes, including those inherited from Makie defaults
+        f = Figure()
+        @test collect(f.scene.viewport[].widths) == [336, 252]
+        ax = Axis(f[1, 1]; title = "t", subtitle = "s", xlabel = "x", ylabel = "y")
+        lines!(ax, 1:3; label = "l")
+        leg = Legend(f[1, 2], ax, "Legend")
+        ax3 = Axis3(f[2, 1]; title = "t")
+        pax = PolarAxis(f[2, 2]; title = "t")
+        hm = heatmap!(Axis(f[3, 1]), rand(3, 3))
+        cb = Colorbar(f[3, 2], hm; label = "c")
+        lab = Label(f[0, :], "Label")
+        tx = text!(ax, 0, 0; text = "x")
+        ct = contour!(Axis(f[4, 1]), rand(5, 5); labels = true)
+        tt = tooltip!(ax, 1, 1, "x")
+        to_value.(
+            [
+                ax.titlesize, ax.subtitlesize, ax.xlabelsize, ax.ylabelsize, ax.xticklabelsize, ax.yticklabelsize,
+                leg.labelsize, leg.titlesize, ax3.titlesize, ax3.xlabelsize, ax3.ylabelsize, ax3.zlabelsize,
+                ax3.xticklabelsize, ax3.yticklabelsize, ax3.zticklabelsize, pax.titlesize, pax.rticklabelsize,
+                pax.thetaticklabelsize, cb.labelsize, cb.ticklabelsize, lab.fontsize, tx.fontsize,
+                ct.labelsize, tt.fontsize,
+            ]
+        )
+    end
+    @test all(s -> 5pt <= s <= 7pt + 1.0e-3, sizes)
+end
+
+@testitem "Nature layouts" setup = [Setup] tags = [:layout, :nature] begin
+    using Fathom: pt, mm
+    dims(f) = collect(f.scene.viewport[].widths)
+    texts(f) = [l.text[] for l in f.content if l isa Label]
+    sizes(f) = [l.fontsize[] for l in f.content if l isa Label]  # may be Float32: compare with ≈
+    panel(P) = (f = P(); Axis(f[1, 1]); f)
+
+    with_theme(fathom()) do  # no :fathom key: unchanged
+        @test dims(OnePanel()) == [360, 270]
+        @test dims(OnePanel(; scale = 1.33)) == [478, 359]  # rounded down; nearest gave 479
+        @test dims(OnePanel(; scale = 0.7)) == [252, 189]  # 360 * 0.7 == 251.99999999999997
+        f = panel(OnePanel); addlabels!(f)
+        @test texts(f) == ["(a)"] && sizes(f) ≈ [14 * 1.2]
+    end
+    with_theme(fathom(:nature)) do
+        @test dims(OnePanel()) == floor.(Int, [89mm, 89mm * 270 / 360])  # [336, 252]
+        @test dims(TwoPanel())[1] == floor(Int, 183mm)  # 691
+        @test dims(FourPanel()) == floor.(Int, [183mm, 183mm * 540 / 720])  # [691, 518]
+        @test dims(OnePanel(; scale = 2))[1] == floor(Int, 178mm)  # 672
+        @test_logs (:warn, r"170") SixPanel()
+        @test_logs (:warn, r"170") OnePanel(; size = (336, 700))  # explicit size, checked as built
+        @test_logs SixPanel(; size = (691, 500))  # explicit size within the limit: no warning
+        f = TwoPanel(); Axis(f[1, 1]); Axis(f[1, 2]); addlabels!(f)
+        @test texts(f) == ["a", "b"] && sizes(f) ≈ [8pt, 8pt]
+        f = panel(OnePanel); addlabels!(f, ["x"]; fontsize = 10)
+        @test texts(f) == ["x"] && sizes(f) ≈ [10]
+    end
+    fn = with_theme(() -> panel(OnePanel), fathom(:nature))  # labelled after with_theme returns
+    fd = with_theme(() -> panel(OnePanel), fathom())
+    with_theme(fathom()) do
+        addlabels!(fn)
+        @test texts(fn) == ["a"] && sizes(fn) ≈ [8pt]
+    end
+    with_theme(fathom(:nature)) do
+        addlabels!(fd)
+        @test texts(fd) == ["(a)"]
+    end
 end
 
 @testitem "Scientific formatting" setup = [Setup] begin
@@ -144,19 +244,19 @@ end
     @test_nowarn addlabels!(gps)
     @test_nowarn display(f)
 
-    f = Fathom.demofigure()
+    f = Fathom.demofigure(labels = false)
     @test_nowarn addlabels!(f)
     @test_nowarn display(f)
 
-    f = Fathom.demofigure()
+    f = Fathom.demofigure(labels = false)
     @test_nowarn addlabels!(f; dims = 1)
     @test_nowarn display(f)
 
-    f = Fathom.demofigure()
+    f = Fathom.demofigure(labels = false)
     @test_nowarn addlabels!(f, string.(1:12))
     @test_nowarn display(f)
 
-    f = Fathom.demofigure()
+    f = Fathom.demofigure(labels = false)
     @test_nowarn addlabels!(f, i -> "[$i]")
     @test_nowarn display(f)
 end
@@ -169,27 +269,22 @@ end
 
     @test_nowarn Makie.set_theme!(fathom())
     f = Fathom.demofigure()
-    addlabels!(f)
     save("./demos/demo.png", f, px_per_unit = 5)
 
     @test_nowarn Makie.set_theme!(fathom(:dark))
     f = Fathom.demofigure()
-    addlabels!(f)
     save("./demos/dark.png", f, px_per_unit = 5)
 
     @test_nowarn Makie.set_theme!(fathom(:dark, :transparent))
     f = Fathom.demofigure()
-    addlabels!(f)
     save("./demos/transparent.png", f, px_per_unit = 5)
 
     Makie.set_theme!(fathom(:serif))
     f = Fathom.demofigure()
-    addlabels!(f)
     save("./demos/serif.png", f, px_per_unit = 5)
 
     Makie.set_theme!(fathom(:physics))
     f = Fathom.demofigure()
-    addlabels!(f)
     save("./demos/physics.png", f, px_per_unit = 5)
 
     save("./palette.svg", cgrad(Fathom.colororder, categorical = true))
@@ -198,6 +293,13 @@ end
         save("./colormaps/$name.svg", c)
     end
     @test_nowarn freeze!(f)
+end
+
+@testitem "Nature demo" setup = [Setup] tags = [:demo, :nature] begin
+    with_theme(fathom(:nature)) do
+        f = @test_logs (:warn, r"170") match_mode = :any Fathom.demofigure()  # TwelvePanel: 182.8 mm tall
+        save(joinpath(@__DIR__, "demos", "nature.png"), f, px_per_unit = 5)
+    end
 end
 
 @testitem "Seethrough" setup = [Setup] begin

@@ -3,8 +3,24 @@ export addlabels!, inset!, OnePanel, TwoPanel, FourPanel, SixPanel, NinePanel,
 import Makie.GridLayoutBase.GridContent
 
 # * A set of consistent figure layouts
+function _fathomkey(x, name::Symbol, default)
+    k = Makie.theme(x, :fathom)
+    return k === nothing || !haskey(k, name) ? default : to_value(k[name])
+end
+
 function _panels(args...; height = 270, width = 720, scale = 1.0, kwargs...)
-    f = Figure(args...; size = (width, height) .* scale, kwargs...)
+    dims = (width, height)
+    columns = _fathomkey(nothing, :columns, nothing)
+    if columns !== nothing
+        columnwidth = width <= 360 ? first(columns) : last(columns)
+        dims = dims .* (columnwidth / width)
+    end
+    f = Figure(args...; size = _floorsize(dims .* scale), kwargs...)
+    actual = f.scene.viewport[].widths[2]
+    maxheight = _fathomkey(nothing, :maxheight, Inf)
+    if actual > maxheight
+        @warn "Figure height $(round(actual / mm; digits = 1)) mm exceeds the $(round(maxheight / mm; digits = 1)) mm maximum of the current theme"
+    end
     return f
 end
 function OnePanel(args...; kwargs...)
@@ -82,19 +98,18 @@ function subdivide(f, sz::Tuple{Int, Int})
 end
 
 """
-    _default_label(i::Integer)
+    _default_label(i::Integer; parens = true)
 
-Return the default panel label for the 1-based index `i` as a parenthesised, spreadsheet-style
-letter sequence: `(a), (b), …, (z), (aa), (ab), …`. Unlike a plain `Char` shift this stays
-alphabetic past 26 panels.
+Return the panel label for the 1-based index `i` in the sequence `(a), (b), …, (z), (aa), (ab), …`.
+Set `parens = false` to omit the parentheses.
 """
-function _default_label(i::Integer)
+function _default_label(i::Integer; parens::Bool = true)
     s = ""
     while i > 0
         i, r = divrem(i - 1, 26)
         s = string(Char('a' + r), s)
     end
-    return "($s)"
+    return parens ? "($s)" : s
 end
 
 # Broadcast a scalar offset to all `n` labels, or validate that a per-label collection covers
@@ -106,21 +121,21 @@ function _peroffset(x, n, name)
 end
 
 """
-    addlabels!(gridpositions, f::Figure, [text]; dx = 0, dy = 0, fontsize = 22, kwargs...)
+    addlabels!(gridpositions, f::Figure, [text]; dx = 0, dy = 0, fontsize, kwargs...)
 
 Add labels to a provided grid layout. The labels are incremented in the linear order of the grid positions.
 
 ## Arguments
 - `gridpositions`: An iterator of `GridPosition`s as produced by e.g. [`subdivide`](@ref).
 - `f`: The figure associated with the grid positions (optional)
-- `text`: Text to be displayed in the labels, as either an interator of strings or a
-  function applied to the integer indices of the grid positions [optional; defaults to (a),
-  (b), ...]
+- `text`: An iterator of strings or a function of the panel index. Labels default to
+  `(a), (b), …` or `a, b, …` for figures built under `:nature`.
 - `dx`, `dy`: The horizontal and vertical shift of each label from its panel's top-left
   corner, in points (positive `dx` rightward, positive `dy` upward; defaults `0`, `0`). A
   scalar applies to every label; a tuple/vector applies element-wise to labels `(a), (b), …`
   and must provide at least as many offsets as there are labels.
-- `fontsize`: The label font size (default `22`).
+- `fontsize`: Defaults to the panel label size of the theme the figure was built under
+  (8 pt for `:nature`), otherwise `1.2 * fathomfontsize()`.
 - `kwargs`: Keyword arguments to be passed to the `Label` function.
 
 ## Examples
@@ -133,7 +148,8 @@ display(f)
 """
 function addlabels!(
         gridpositions, f::Figure = first(gridpositions).layout.parent,
-        text = nothing; dx = 0, dy = 0, fontsize = fathomfontsize() * 1.2, kwargs...
+        text = nothing; dx = 0, dy = 0,
+        fontsize = _fathomkey(f.scene, :panellabelsize, fathomfontsize() * 1.2), kwargs...
     )
     if !(eltype(gridpositions) <: GridPosition)
         throw(TypeError(:addlabels!, "Fathom", GridPosition, first(gridpositions)))
@@ -142,7 +158,7 @@ function addlabels!(
     n = length(gridpositions)
 
     if isnothing(text)
-        text = _default_label.(1:n)
+        text = _default_label.(1:n; parens = _fathomkey(f.scene, :panelparens, true))
     end
     if text isa Function
         text = text.(1:n)
@@ -230,9 +246,8 @@ Add labels to a provided grid layout, automatically searching for blocks to labe
 
 ## Arguments
 - `f`: The figure to add labels to.
-- `text`: Text to be displayed in the labels, as either an interator of strings or a
-  function applied to the integer indices of the grid positions [optional; defaults to (a),
-  (b), ...]
+- `text`: An iterator of strings or a function of the panel index. Labels default to
+  `(a), (b), …` or `a, b, …` for figures built under `:nature`.
 - `dims`: The order in which labels are incremented; `1` increments down each column first
   (column-major), `2` increments along each row first (row-major; default).
 - `allowedblocks`: The types of blocks to consider for labelling (optional; defaults to `[Axis,
@@ -242,7 +257,7 @@ Add labels to a provided grid layout, automatically searching for blocks to labe
 
 ## Examples
 ```julia
-f = Fathom.demofigure()
+f = Fathom.demofigure(labels = false)
 addlabels!(f)
 display(f)
 ```

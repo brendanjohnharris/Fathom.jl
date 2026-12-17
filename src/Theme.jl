@@ -1,3 +1,7 @@
+const pt = 4 / 3
+const mm = 72 / 25.4 * pt
+_floorsize(x) = floor.(Int, x .+ 1.0e-6) # Allow for roundoff near whole units.
+
 """
 The Fathom colors: `baikal`, `bermejo`, `qinghai`, `seohae`, `ianthina`, `glas`, `abyad`.
 """
@@ -32,18 +36,24 @@ decoration_color = dark(abyad)
 textcolor = :black
 tickalign = 0.5 # Crosses the axis
 
-function _fathom(; globalfonts = fathomfonts(), globalfontsize = fathomfontsize(), titlesize = globalfontsize * 1.2, labelsize = globalfontsize * 1.1)
+function _fathom(;
+        globalfonts = fathomfonts(), globalfontsize = fathomfontsize(),
+        titlesize = globalfontsize * 1.2, labelsize = globalfontsize * 1.1,
+        linewidth = 3, markersize = 15, patchstrokewidth = 3,
+        spinewidth = 1, ticksize = 4, tickwidth = 1.5,
+        palette = Fathom.palette, colormap = sunrise
+    )
     return Theme(;
-        colormap = sunrise,
+        colormap,
         strokewidth = 5,
         strokecolor = baikal,
         strokevisible = true,
         font = :regular,
         fonts = globalfonts,
         palette,
-        linewidth = 3,
-        patchstrokewidth = 3,
-        markersize = 15,
+        linewidth,
+        patchstrokewidth,
+        markersize,
         fontsize = globalfontsize,
         linecap = :round,
         joinstyle = :round,
@@ -74,14 +84,14 @@ function _fathom(; globalfonts = fathomfonts(), globalfontsize = fathomfontsize(
             ytickalign = tickalign,
             xminortickalign = tickalign,
             yminortickalign = tickalign,
-            spinewidth = 1,
+            spinewidth,
             xticklabelcolor = textcolor,
             yticklabelcolor = textcolor,
             titlecolor = textcolor,
-            xticksize = 4,
-            yticksize = 4,
-            xtickwidth = 1.5,
-            ytickwidth = 1.5,
+            xticksize = ticksize,
+            yticksize = ticksize,
+            xtickwidth = tickwidth,
+            ytickwidth = tickwidth,
             xlabelpadding = 3,
             ylabelpadding = 3,
             palette,
@@ -197,29 +207,78 @@ function _fathom(; globalfonts = fathomfonts(), globalfontsize = fathomfontsize(
     )
 end
 
+_style(::Val{:serif}) = (; globalfonts = fathomfonts(:serif))
+_fathom!(::Attributes, ::Val{:serif}) = nothing
+
+function _style(::Val{:nature})
+    w = Makie.wong_colors()
+    return (;
+        globalfontsize = 6pt,
+        labelsize = 7pt, titlesize = 7pt,
+        linewidth = 1pt, markersize = 4pt, patchstrokewidth = 0.5pt,
+        spinewidth = 0.5pt, ticksize = 2pt, tickwidth = 0.5pt,
+        palette = (; color = w, linecolor = w, patchcolor = [(c, 0.5) for c in w], patchstrokecolor = w),
+        colormap = :viridis,
+    )
+end
+
+function _fathom!(thm::Attributes, ::Val{:nature})
+    ax = thm[:Axis]
+    ax[:topspinevisible] = false
+    ax[:rightspinevisible] = false
+    ax[:leftspinecolor] = :black
+    ax[:bottomspinecolor] = :black
+    ax[:xtickcolor] = :black
+    ax[:ytickcolor] = :black
+    ax[:xtickalign] = 0
+    ax[:ytickalign] = 0
+
+    thm[:size] = _floorsize((89mm, 66.75mm))
+    thm[:Legend][:patchsize] = (8pt, 8pt)
+    thm[:figure_padding] = 4pt
+    thm[:rowgap] = 6pt
+    thm[:colgap] = 6pt
+
+    fs = to_value(thm[:fontsize])
+    thm[:Contour] = Attributes(; labelsize = fs)
+    thm[:Contour3d] = Attributes(; labelsize = fs)
+    thm[:Tooltip] = Attributes(; fontsize = fs)
+    thm[:fathom] = Attributes(;
+        columns = (89mm, 183mm), maxheight = 170mm,
+        panellabelsize = 8pt, panelparens = false
+    )
+    return
+end
+
 """
-    fathom(options...; fonts=fathomfonts())
+    fathom(options...; fonts)
 
-Return the default Fathom theme. The `options` argument can be used to modify the default values, by passing keyword arguments with the names of the attributes to be changed and their new values.
+Return a Makie theme. The presets `:serif` and `:nature` set the base theme before the other
+options apply in the order given. An explicit `fonts` overrides the preset's fonts.
+For one-off changes, use `merge(Theme(linewidth = 2), fathom())`, since Makie's
+`merge` keeps the values of its first argument.
 
-Some available options are:
+## Options
 - `:dark`: Use a dark background and light text.
 - `:transparent`: Make the background transparent.
 - `:minorgrid`: Show minor gridlines.
 - `:serif`: Use a serif font.
+- `:nature`: Size figures for Nature at 89 or 183 mm wide, with 5 to 7 pt text,
+  8 pt panel labels (a, b, c), and the Wong palette. Pass `fonts = :helvetica` for a
+  Helvetica clone.
 - `:physics`: Set a theme that resembles typical plots in physics journals.
 """
-function fathom(options...; fonts = fathomfonts())
-    if fonts isa String || fonts isa Symbol
-        fonts = fathomfonts(Symbol(fonts))
+function fathom(options...; fonts = nothing)
+    ispreset(o) = hasmethod(_style, Tuple{Val{o}})
+    presets = filter(ispreset, options)
+    modifiers = filter(!ispreset, options)
+    style = merge((;), _style.(Val.(presets))...)
+    if fonts !== nothing
+        style = merge(style, (; globalfonts = fathomfonts(fonts isa String ? Symbol(fonts) : fonts)))
     end
-    if :serif ∈ options
-        thm = _fathom(; globalfonts = fathomfonts(:serif))
-    else
-        thm = _fathom(; globalfonts = fonts)
-    end
-    options = filter(!=(:serif), options)   # keeps a Tuple; avoids collect(())→Vector{Union{}} + its ambiguous getindex
-    _fathom!.((thm,), Val.(options))
+    thm = _fathom(; style...)
+    _fathom!.((thm,), Val.(presets))
+    _fathom!.((thm,), Val.(modifiers))
     return thm
 end
 

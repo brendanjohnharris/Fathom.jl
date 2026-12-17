@@ -20,7 +20,7 @@ showable(::MIME"text/plain", ::PlotUtils.ContinuousColorGradient) = false
 Add labels to a provided grid layout, automatically searching for blocks to label.
 
 ```@example Fathom
-f = Fathom.demofigure()
+f = Fathom.demofigure(labels = false)
 addlabels!(f)
 display(f)
 ```
