@@ -216,15 +216,13 @@ function layoutedges(f::Figure; dim = 1, tol = 2, io = stdout, blocktype = Axis)
 end
 
 """
-    layoutlabels(f::Figure; io, tol, blocktype)
+    layoutlabels(f::Figure; io, tol)
 
-Print each `Label`'s offset from the block it sits over, and flag the outliers.
+Print each panel letter's offset from the panel it names, and flag the outliers.
 
-`addlabels!` anchors a panel letter to its cell's `TopLeft()` corner, NOT to the block drawn in
-that cell. When the block does not fill its cell --- an aspect-locked axis letterboxing, say ---
-the letter stays pinned to the cell and drifts away from the panel it names. The offsets are
-uniform in a healthy figure, so an outlier here is exactly that bug. `layoutslack` will not show
-it: it reports on axes, and the thing that moved is a label.
+[`addlabels!`](@ref) places each letter at its panel's drawn corner, so the offsets are uniform
+in a healthy figure (they differ only by letter width and by a lift clear of a title or tick
+label). An outlier is a letter shifted with `dx`/`dy`, or one that a later edit left behind.
 """
 function layoutlabels(f::Figure; io = stdout, tol = 25)
     rows = Tuple{String, Tuple{Int, Int}}[]
@@ -247,30 +245,10 @@ function layoutlabels(f::Figure; io = stdout, tol = 25)
     return nothing
 end
 
-"""
-    _labelpartner(l::Label)
-
-The block a `Label` was placed over. `addlabels!` puts the letter in a cell's `TopLeft()`
-protrusion, which Makie wraps in its own 1x1 `GridLayout`, so the label's own grid content
-points at that wrapper rather than at the panel. Walking up one level gives the real cell, and
-the `Inner()` content of that cell is the block the letter names.
-"""
+# The first panel a letter from `addlabels!` names, or `nothing` for any other `Label`
 function _labelpartner(l::Label)
-    gc = l.layoutobservables.gridcontent[]
-    isnothing(gc) && return nothing
-    outer = gc.parent.layoutobservables.gridcontent[]   # the wrapper's own cell
-    isnothing(outer) && return nothing
-    for c in outer.parent.content
-        c.side isa Makie.GridLayoutBase.Inner || continue
-        c.span.rows.start == outer.span.rows.start || continue
-        c.span.cols.start == outer.span.cols.start || continue
-        c.content isa Makie.Block && return c.content
-        # the cell may hold a nested layout; take its first block
-        if c.content isa GridLayout
-            for cc in c.content.content
-                cc.content isa Makie.Block && return cc.content
-            end
-        end
-    end
-    return nothing
+    letter = get(_PANELLETTERS, l, nothing)
+    isnothing(letter) && return nothing
+    bs = _cellblocks(letter.cell, letter.allowedblocks)
+    return isempty(bs) ? nothing : first(bs)
 end
