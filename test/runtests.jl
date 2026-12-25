@@ -34,8 +34,8 @@ end
     @test Fathom._floorsize((360 * 0.7, 252.28)) == (252, 252)
     thm = fathom(:nature)
     @test thm.fonts.regular[] == Fathom.fathomfonts().regular[]  # Fathom's default fonts
-    @test thm.palette.color[] == Makie.wong_colors()
-    @test thm.palette.patchcolor[] == [(c, 0.5) for c in Makie.wong_colors()] && thm.patchstrokewidth[] == 0.5pt
+    @test thm.palette.color[] == Fathom.colororder && thm.colormap[] == fathom().colormap[]  # Fathom's colors
+    @test thm.palette.patchcolor[] == Fathom.patchcolororder && thm.patchstrokewidth[] == 0.5pt
     @test !thm.Axis.topspinevisible[] && !thm.Axis.rightspinevisible[]
     @test thm.Axis.xtickalign[] == thm.Axis.ytickalign[] == 0
     @test thm.Axis3.xtickcolor[] == thm.Axis3.ztickcolor[]  # Axis3 untouched
@@ -73,6 +73,61 @@ end
         )
     end
     @test all(s -> 5pt <= s <= 7pt + 1.0e-3, sizes)
+end
+
+@testitem "Physical Review style" setup = [Setup] tags = [:theme, :physical_review] begin
+    using Fathom: pt, mm
+    FTA = Makie.FreeTypeAbstraction
+    caps(font) = maximum(c -> FTA.inkboundingbox(FTA.get_extent(Makie.to_font(font), c)).widths[2], ('H', '0'))
+    thm = fathom(:physical_review)
+    @test thm.palette.color[] == Fathom.colororder && thm.colormap[] == fathom().colormap[]  # Fathom's colors
+    @test thm.Axis.leftspinecolor[] == thm.Axis.bottomspinecolor[] == thm.Axis.xtickcolor[] == :black
+    @test thm.Axis.topspinevisible[] && thm.Axis.rightspinevisible[]  # Fathom's box stays
+    @test all(>=(0.18mm), (thm.linewidth[], thm.patchstrokewidth[], thm.Axis.spinewidth[], thm.Axis.xtickwidth[]))
+    @test thm.markersize[] >= 2mm
+    @test !haskey(thm[:Ziggurat], :fillalpha)  # Fathom recipes keep fillalpha = 0.5 by design
+    pp = fathom(:physical_review, :physics)  # :physics adds its ticks; the sizes stay
+    @test pp.fontsize[] == 9pt && pp.Axis.xminorticksvisible[]
+
+    sizes = with_theme(thm) do  # realized sizes, including those inherited from Makie defaults
+        f = Figure()
+        @test collect(f.scene.viewport[].widths) == floor.(Int, [85mm, 63.75mm])
+        ax = Axis(f[1, 1]; title = "t", xlabel = "x", ylabel = "y")
+        lines!(ax, 1:3; label = "l")
+        leg = Legend(f[1, 2], ax, "Legend")
+        ax3 = Axis3(f[2, 1]; title = "t")
+        pax = PolarAxis(f[2, 2]; title = "t")
+        hm = heatmap!(Axis(f[3, 1]), rand(3, 3))
+        cb = Colorbar(f[3, 2], hm; label = "c")
+        tx = text!(ax, 0, 0; text = "x")
+        ct = contour!(Axis(f[4, 1]), rand(5, 5); labels = true)
+        tt = tooltip!(ax, 1, 1, "x")
+        to_value.(
+            [
+                ax.titlesize, ax.xlabelsize, ax.ylabelsize, ax.xticklabelsize, ax.yticklabelsize,
+                leg.labelsize, leg.titlesize, ax3.titlesize, ax3.xlabelsize, ax3.xticklabelsize,
+                ax3.zticklabelsize, pax.titlesize, pax.rticklabelsize, pax.thetaticklabelsize,
+                cb.labelsize, cb.ticklabelsize, tx.fontsize, ct.labelsize, tt.fontsize,
+            ]
+        )
+    end
+    @test maximum(sizes) <= 10pt + 1.0e-3
+    for fonts in (:sans, :serif, :helvetica)  # capitals and numerals at least 2 mm tall
+        @test minimum(sizes) * caps(Fathom.fathomfonts(fonts).regular[]) >= 2mm
+    end
+end
+
+@testitem "Physical Review layouts" setup = [Setup] tags = [:layout, :physical_review] begin
+    using Fathom: pt, mm
+    dims(f) = collect(f.scene.viewport[].widths)
+    with_theme(fathom(:physical_review)) do
+        @test dims(OnePanel()) == floor.(Int, [85mm, 85mm * 270 / 360])
+        @test dims(TwoPanel())[1] == floor(Int, 170mm)  # two columns
+        @test_logs SixPanel()  # no height limit
+        f = TwoPanel(); Axis(f[1, 1]); Axis(f[1, 2]); addlabels!(f)
+        ls = [l for l in f.content if l isa Label]
+        @test [l.text[] for l in ls] == ["(a)", "(b)"] && [l.fontsize[] for l in ls] ≈ [10pt, 10pt]
+    end
 end
 
 @testitem "Nature layouts" setup = [Setup] tags = [:layout, :nature] begin
@@ -293,6 +348,15 @@ end
         save("./colormaps/$name.svg", c)
     end
     @test_nowarn freeze!(f)
+end
+
+@testitem "Physical Review demo" setup = [Setup] tags = [:demo, :physical_review] begin
+    with_theme(fathom(:physical_review)) do
+        f = Fathom.demofigure()
+        w, h = size(f.scene)
+        resize!(f, w, round(Int, 1.25h))  # 170 by 212 mm: no height limit, and 9 pt text needs taller rows
+        save(joinpath(@__DIR__, "demos", "physical_review.png"), f, px_per_unit = 5)
+    end
 end
 
 @testitem "Nature demo" setup = [Setup] tags = [:demo, :nature] begin
@@ -676,7 +740,7 @@ end
     @test near(shifted(dx = 5, dy = -3) .- shifted(), (5, 5, -3, -3); atol = 0.5)
 
     # The demos: twelve letters, inside the figure and clear of all text
-    for thm in (fathom(), fathom(:nature))
+    for thm in (fathom(), fathom(:nature), fathom(:physical_review))
         with_theme(thm) do
             f = Fathom.demofigure()
             @test length(letters(f)) == 12
@@ -863,6 +927,20 @@ end
                 f
             end
             return f, 5
+        end,
+        "physical review" => function ()
+            f = with_theme(fathom(:physical_review, :physics)) do
+                f = Figure(size = (85mm, 70mm))
+                trace!(Axis(f[1, 1]; title = "Rate", ylabel = "Hz"))
+                trace!(Axis(f[1, 2]; ylabel = "Energy (meV)"))
+                g = GridLayout(f[2, 1:2])
+                for j in 1:2
+                    trace!(Axis(g[1, j]; xlabel = "Time (s)", yticklabelsvisible = j == 1))
+                end
+                addlabels!(f; edge = EDGE[])
+                f
+            end
+            return f, 4
         end,
         "labels first" => function ()
             f = Figure(size = (700, 550))

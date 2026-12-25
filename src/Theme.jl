@@ -211,14 +211,11 @@ _style(::Val{:serif}) = (; globalfonts = fathomfonts(:serif))
 _fathom!(::Attributes, ::Val{:serif}) = nothing
 
 function _style(::Val{:nature})
-    w = Makie.wong_colors()
     return (;
         globalfontsize = 6pt,
         labelsize = 7pt, titlesize = 7pt,
         linewidth = 1pt, markersize = 4pt, patchstrokewidth = 0.5pt,
         spinewidth = 0.5pt, ticksize = 2pt, tickwidth = 0.5pt,
-        palette = (; color = w, linecolor = w, patchcolor = [(c, 0.5) for c in w], patchstrokecolor = w),
-        colormap = :viridis,
     )
 end
 
@@ -250,10 +247,42 @@ function _fathom!(thm::Attributes, ::Val{:nature})
     return
 end
 
+# Physical Review sets minimums rather than sizes: capitals and numerals at least 2 mm tall
+# (9 pt in Fathom's fonts, whose capitals are 0.66 em), lines at least 0.18 mm and symbols at
+# least 2 mm wide.
+function _style(::Val{:physical_review})
+    return (;
+        globalfontsize = 9pt,
+        labelsize = 10pt, titlesize = 10pt,
+        linewidth = 1pt, markersize = 6pt, patchstrokewidth = 0.6pt,
+        spinewidth = 0.6pt, ticksize = 3pt, tickwidth = 0.6pt,
+    )
+end
+
+function _fathom!(thm::Attributes, ::Val{:physical_review})
+    ax = thm[:Axis]
+    for k in (:leftspinecolor, :rightspinecolor, :bottomspinecolor, :topspinecolor, :xtickcolor, :ytickcolor, :xminortickcolor, :yminortickcolor)
+        ax[k] = :black  # as much black-white contrast as possible
+    end
+
+    thm[:size] = _floorsize((85mm, 63.75mm))
+    thm[:Legend][:patchsize] = (12pt, 9pt)
+    thm[:figure_padding] = 4pt
+    thm[:rowgap] = 8pt
+    thm[:colgap] = 8pt
+
+    fs = to_value(thm[:fontsize])
+    thm[:Contour] = Attributes(; labelsize = fs)
+    thm[:Contour3d] = Attributes(; labelsize = fs)
+    thm[:Tooltip] = Attributes(; fontsize = fs)
+    thm[:fathom] = Attributes(; columns = (85mm, 170mm), panellabelsize = 10pt)  # no height limit
+    return
+end
+
 """
     fathom(options...; fonts)
 
-Return a Makie theme. The presets `:serif` and `:nature` set the base theme before the other
+Return a Makie theme. The presets `:serif`, `:nature` and `:physical_review` set the base theme before the other
 options apply in the order given. An explicit `fonts` overrides the preset's fonts.
 For one-off changes, use `merge(Theme(linewidth = 2), fathom())`, since Makie's
 `merge` keeps the values of its first argument.
@@ -263,9 +292,11 @@ For one-off changes, use `merge(Theme(linewidth = 2), fathom())`, since Makie's
 - `:transparent`: Make the background transparent.
 - `:minorgrid`: Show minor gridlines.
 - `:serif`: Use a serif font.
-- `:nature`: Size figures for Nature at 89 or 183 mm wide, with 5 to 7 pt text,
-  8 pt panel labels (a, b, c), and the Wong palette. Pass `fonts = :helvetica` for a
-  Helvetica clone.
+- `:nature`: Size figures for Nature at 89 or 183 mm wide, with 5 to 7 pt text and 8 pt panel
+  labels (a, b, c). Pass `fonts = :helvetica` for a Helvetica clone.
+- `:physical_review`: Size figures for the Physical Review journals at 85 or 170 mm wide, with
+  9 to 10 pt text (capitals at least 2 mm tall) and panel labels (a), (b), (c). Combine with
+  `:physics` for boxed axes with inward and minor ticks.
 - `:physics`: Set a theme that resembles typical plots in physics journals.
 """
 function fathom(options...; fonts = nothing)

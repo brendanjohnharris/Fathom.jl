@@ -148,7 +148,7 @@ saved, so panels added or edited after `addlabels!` count.
   sets its left edge at the panel's outer edge, over the y-axis label or a label beside a
   nested group, as in most Nature figures.
 - `fontsize`: Defaults to the panel label size of the theme the figure was built under
-  (8 pt for `:nature`), otherwise `1.2 * fathomfontsize()`.
+  (8 pt for `:nature`, 10 pt for `:physical_review`), otherwise `1.2 * fathomfontsize()`.
 - `allowedblocks`: The block types that count as panels (defaults to `[Axis, Axis3,
   PolarAxis]`).
 - `kwargs`: Keyword arguments to be passed to the `Label` function.
