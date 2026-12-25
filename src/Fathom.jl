@@ -151,11 +151,12 @@ function default_theme()
 end
 
 """
-    demofigure()
+    demofigure(; labels = true)
 
-Produce a figure showcasing the current theme.
+Produce a figure showcasing the current theme, with panel labels from [`addlabels!`](@ref)
+unless `labels = false`.
 """
-function demofigure()
+function demofigure(; labels = true)
     Random.seed!(32)
     f = TwelvePanel()
     gs = subdivide(f, 4, 3)
@@ -167,7 +168,7 @@ function demofigure()
         gs[1][1, 1], title = "Measurements", xlabel = "Time (s)",
         ylabel = "Amplitude"
     )
-    labels = [
+    names = [
         L"\alpha",
         L"\beta",
         L"\gamma",
@@ -181,8 +182,8 @@ function demofigure()
     ]
     for i in 1:ncolors
         y = cumsum(randn(10)) .* (isodd(i) ? 1 : -1)
-        lines!(y, label = labels[i])
-        # scatter!(y, label = labels[i])
+        lines!(y, label = names[i])
+        # scatter!(y, label = names[i])
     end
     Legend(gs[1][1, 2], ax, "Legend", merge = true, nbanks = 2)
 
@@ -216,7 +217,7 @@ function demofigure()
 
     # * Bars
     Axis(
-        gs[5], title = "Stock performance", xticks = (1:ncolors, labels[1:ncolors]),
+        gs[5], title = "Stock performance", xticks = (1:ncolors, names[1:ncolors]),
         xlabel = "Company",
         ylabel = "Gain (\$)"
     )
@@ -290,6 +291,7 @@ function demofigure()
     y = @. sin(1.3 * x) + 0.15 * cos(4.7 * x)
     bandwidth!(ax, x, y; bandwidth = 0.5)
 
+    labels && addlabels!(f)
     return f
 end
 

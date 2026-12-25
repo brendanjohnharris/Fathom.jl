@@ -44,3 +44,6 @@ lcov.info
 
 node_modules/
 .vscode/
+# Reference papers
+_research/
+.claude/
