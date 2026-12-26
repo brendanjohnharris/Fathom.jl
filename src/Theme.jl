@@ -210,6 +210,35 @@ end
 _style(::Val{:serif}) = (; globalfonts = fathomfonts(:serif))
 _fathom!(::Attributes, ::Val{:serif}) = nothing
 
+function _journal!(thm; columns, patchsize, padding, gap, kwargs...)
+    width = first(columns)
+    thm[:size] = _floorsize((width, 3width / 4))
+    thm[:Legend][:patchsize] = patchsize
+    thm[:figure_padding] = padding
+    thm[:rowgap] = gap
+    thm[:colgap] = gap
+
+    # These do not follow the global marker size or the Axis widths
+    thm[:RainClouds][:markersize] = to_value(thm[:markersize])
+    spinewidth, tickwidth = to_value(thm[:Axis][:spinewidth]), to_value(thm[:Axis][:xtickwidth])
+    for k in (:xspinewidth, :yspinewidth, :zspinewidth)
+        thm[:Axis3][k] = spinewidth
+    end
+    for k in (:xtickwidth, :ytickwidth, :ztickwidth)
+        thm[:Axis3][k] = tickwidth
+    end
+    thm[:PolarAxis][:spinewidth] = spinewidth
+    thm[:PolarAxis][:rtickwidth] = thm[:PolarAxis][:thetatickwidth] = tickwidth
+    thm[:Colorbar][:tickwidth] = tickwidth
+
+    fs = to_value(thm[:fontsize])
+    thm[:Contour] = Attributes(; labelsize = fs)
+    thm[:Contour3d] = Attributes(; labelsize = fs)
+    thm[:Tooltip] = Attributes(; fontsize = fs)
+    thm[:fathom] = Attributes(; columns, kwargs...)
+    return
+end
+
 function _style(::Val{:nature})
     return (;
         globalfontsize = 6pt,
@@ -230,21 +259,11 @@ function _fathom!(thm::Attributes, ::Val{:nature})
     ax[:xtickalign] = 0
     ax[:ytickalign] = 0
 
-    thm[:size] = _floorsize((89mm, 66.75mm))
-    thm[:Legend][:patchsize] = (8pt, 8pt)
-    thm[:figure_padding] = 4pt
-    thm[:rowgap] = 6pt
-    thm[:colgap] = 6pt
-
-    fs = to_value(thm[:fontsize])
-    thm[:Contour] = Attributes(; labelsize = fs)
-    thm[:Contour3d] = Attributes(; labelsize = fs)
-    thm[:Tooltip] = Attributes(; fontsize = fs)
-    thm[:fathom] = Attributes(;
-        columns = (89mm, 183mm), maxheight = 170mm,
-        panellabelsize = 8pt, panelparens = false
+    return _journal!(
+        thm; columns = (89mm, 183mm), maxheight = 170mm,
+        panellabelsize = 8pt, panelparens = false,
+        patchsize = (8pt, 8pt), padding = 4pt, gap = 6pt
     )
-    return
 end
 
 # Physical Review sets minimums rather than sizes: capitals and numerals at least 2 mm tall
@@ -265,25 +284,57 @@ function _fathom!(thm::Attributes, ::Val{:physical_review})
         ax[k] = :black  # as much black-white contrast as possible
     end
 
-    thm[:size] = _floorsize((85mm, 63.75mm))
-    thm[:Legend][:patchsize] = (12pt, 9pt)
-    thm[:figure_padding] = 4pt
-    thm[:rowgap] = 8pt
-    thm[:colgap] = 8pt
+    return _journal!(
+        thm; columns = (85mm, 170mm), panellabelsize = 10pt,
+        patchsize = (12pt, 9pt), padding = 4pt, gap = 8pt
+    )
+end
 
-    fs = to_value(thm[:fontsize])
-    thm[:Contour] = Attributes(; labelsize = fs)
-    thm[:Contour3d] = Attributes(; labelsize = fs)
-    thm[:Tooltip] = Attributes(; fontsize = fs)
-    thm[:fathom] = Attributes(; columns = (85mm, 170mm), panellabelsize = 10pt)  # no height limit
-    return
+function _style(::Val{:science})
+    return (;
+        globalfontsize = 7pt, labelsize = 7pt, titlesize = 7pt,
+        linewidth = 1pt, markersize = 6pt, patchstrokewidth = 0.5pt,
+        spinewidth = 0.5pt, tickwidth = 0.5pt,
+    )
+end
+
+function _fathom!(thm::Attributes, ::Val{:science})
+    return _journal!(
+        thm; columns = (57mm, 121mm, 184mm),
+        panellabelsize = 10pt, panelparens = false, panelupper = true,
+        patchsize = (9pt, 9pt), padding = 5pt, gap = 7pt
+    )
+end
+
+function _style(::Val{:pnas})
+    return (; _style(Val(:science))..., labelsize = 8pt, titlesize = 8pt)
+end
+
+function _fathom!(thm::Attributes, ::Val{:pnas})
+    return _journal!(
+        thm; columns = (87mm, 178mm), maxheight = 225mm, panellabelsize = 10pt,
+        patchsize = (9pt, 9pt), padding = 5pt, gap = 7pt
+    )
+end
+
+function _style(::Val{:network_neuroscience})
+    return (; _style(Val(:science))..., globalfontsize = 8pt, labelsize = 9pt, titlesize = 9pt)
+end
+
+function _fathom!(thm::Attributes, ::Val{:network_neuroscience})
+    return _journal!(
+        thm; columns = (88.9mm, 177.8mm), maxheight = 254mm, panellabelsize = 10pt,
+        patchsize = (10pt, 10pt), padding = 6pt, gap = 8pt
+    )
 end
 
 """
     fathom(options...; fonts)
 
-Return a Makie theme. The presets `:serif`, `:nature` and `:physical_review` set the base theme before the other
-options apply in the order given. An explicit `fonts` overrides the preset's fonts.
+Return a Makie theme with optional presets `:serif`, `:nature`, `:physical_review`, `:science`,
+`:pnas` and `:network_neuroscience`.
+Presets set the base theme before the other options apply in the order given.
+An explicit `fonts` overrides the preset's fonts.
 For one-off changes, use `merge(Theme(linewidth = 2), fathom())`, since Makie's
 `merge` keeps the values of its first argument.
 
@@ -297,6 +348,13 @@ For one-off changes, use `merge(Theme(linewidth = 2), fathom())`, since Makie's
 - `:physical_review`: Size figures for the Physical Review journals at 85 or 170 mm wide, with
   9 to 10 pt text (capitals at least 2 mm tall) and panel labels (a), (b), (c). Combine with
   `:physics` for boxed axes with inward and minor ticks.
+- `:science`: Size figures for Science at 57, 121 or 184 mm wide, with 7 pt text and bold
+  10 pt panel labels A, B, C.
+- `:pnas`: Size figures for PNAS at 87 or 178 mm wide, with 7 to 8 pt text and bold
+  10 pt panel labels (a), (b), (c). Panel helpers warn above the recommended height of 225 mm.
+- `:network_neuroscience`: Size figures for Network Neuroscience at 88.9 or 177.8 mm wide,
+  with 8 to 9 pt text and bold 10 pt panel labels (a), (b), (c).
+  Panel helpers warn above the maximum height of 254 mm.
 - `:physics`: Set a theme that resembles typical plots in physics journals.
 """
 function fathom(options...; fonts = nothing)

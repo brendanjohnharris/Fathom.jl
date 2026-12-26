@@ -15,6 +15,39 @@ using TestItemRunner
 
     flat(a::Attributes, p = "") = reduce(vcat, (flat(a[k], "$p.$k") for k in sort!(collect(keys(a)))); init = [p => "Attributes"])
     flat(x, p = "") = [p => repr(to_value(x))]
+
+    function _strokewidths(thm)
+        ax, ax3, polar = thm.Axis, thm.Axis3, thm.PolarAxis
+        return (
+            thm.patchstrokewidth[], ax.spinewidth[], ax.xtickwidth[], ax.ytickwidth[],
+            ax3.xspinewidth[], ax3.yspinewidth[], ax3.zspinewidth[], ax3.xtickwidth[], ax3.ytickwidth[], ax3.ztickwidth[],
+            polar.spinewidth[], polar.rtickwidth[], polar.thetatickwidth[], thm.Colorbar.tickwidth[],
+        )
+    end
+
+    function _textsizes(f)  # Include sizes inherited from Makie.
+        ax = Axis(f[1, 1]; title = "t", subtitle = "s", xlabel = "x", ylabel = "y")
+        lines!(ax, 1:3; label = "l")
+        leg = Legend(f[1, 2], ax, "Legend")
+        ax3 = Axis3(f[2, 1]; title = "t")
+        pax = PolarAxis(f[2, 2]; title = "t")
+        hm = heatmap!(Axis(f[3, 1]), rand(3, 3))
+        cb = Colorbar(f[3, 2], hm; label = "c")
+        lab = Label(f[0, :], "Label")
+        tx = text!(ax, 0, 0; text = "x")
+        ct = contour!(Axis(f[4, 1]), rand(5, 5); labels = true)
+        ct3 = contour3d!(ax3, rand(5, 5); labels = true)
+        tt = tooltip!(ax, 1, 1, "x")
+        return to_value.(
+            [
+                ax.titlesize, ax.subtitlesize, ax.xlabelsize, ax.ylabelsize, ax.xticklabelsize, ax.yticklabelsize,
+                leg.labelsize, leg.titlesize, ax3.titlesize, ax3.xlabelsize, ax3.ylabelsize, ax3.zlabelsize,
+                ax3.xticklabelsize, ax3.yticklabelsize, ax3.zticklabelsize, pax.titlesize, pax.rticklabelsize,
+                pax.thetaticklabelsize, cb.labelsize, cb.ticklabelsize, lab.fontsize, tx.fontsize,
+                ct.labelsize, ct3.labelsize, tt.fontsize,
+            ]
+        )
+    end
 end
 
 @testitem "Theme presets" setup = [Setup] tags = [:theme] begin
@@ -38,7 +71,9 @@ end
     @test thm.palette.patchcolor[] == Fathom.patchcolororder && thm.patchstrokewidth[] == 0.5pt
     @test !thm.Axis.topspinevisible[] && !thm.Axis.rightspinevisible[]
     @test thm.Axis.xtickalign[] == thm.Axis.ytickalign[] == 0
-    @test thm.Axis3.xtickcolor[] == thm.Axis3.ztickcolor[]  # Axis3 untouched
+    @test thm.Axis3.xtickcolor[] == thm.Axis3.ztickcolor[]  # Axis3 colors untouched
+    @test all(==(0.5pt), _strokewidths(thm))
+    @test thm.RainClouds.markersize[] == thm.markersize[] == 4pt
     @test !haskey(thm[:Ziggurat], :fillalpha)  # Fathom recipes keep fillalpha = 0.5 by design
     dn = fathom(:dark, :nature)
     @test flat(dn) == flat(fathom(:nature, :dark))
@@ -48,29 +83,10 @@ end
     ns = fathom(:nature, :serif)  # :serif sets the fonts; :nature sizes stay
     @test ns.fontsize[] == 6pt && occursin("STIX", ns.fonts.regular[])
 
-    sizes = with_theme(thm) do  # realized sizes, including those inherited from Makie defaults
+    sizes = with_theme(thm) do
         f = Figure()
         @test collect(f.scene.viewport[].widths) == [336, 252]
-        ax = Axis(f[1, 1]; title = "t", subtitle = "s", xlabel = "x", ylabel = "y")
-        lines!(ax, 1:3; label = "l")
-        leg = Legend(f[1, 2], ax, "Legend")
-        ax3 = Axis3(f[2, 1]; title = "t")
-        pax = PolarAxis(f[2, 2]; title = "t")
-        hm = heatmap!(Axis(f[3, 1]), rand(3, 3))
-        cb = Colorbar(f[3, 2], hm; label = "c")
-        lab = Label(f[0, :], "Label")
-        tx = text!(ax, 0, 0; text = "x")
-        ct = contour!(Axis(f[4, 1]), rand(5, 5); labels = true)
-        tt = tooltip!(ax, 1, 1, "x")
-        to_value.(
-            [
-                ax.titlesize, ax.subtitlesize, ax.xlabelsize, ax.ylabelsize, ax.xticklabelsize, ax.yticklabelsize,
-                leg.labelsize, leg.titlesize, ax3.titlesize, ax3.xlabelsize, ax3.ylabelsize, ax3.zlabelsize,
-                ax3.xticklabelsize, ax3.yticklabelsize, ax3.zticklabelsize, pax.titlesize, pax.rticklabelsize,
-                pax.thetaticklabelsize, cb.labelsize, cb.ticklabelsize, lab.fontsize, tx.fontsize,
-                ct.labelsize, tt.fontsize,
-            ]
-        )
+        _textsizes(f)
     end
     @test all(s -> 5pt <= s <= 7pt + 1.0e-3, sizes)
 end
@@ -83,38 +99,185 @@ end
     @test thm.palette.color[] == Fathom.colororder && thm.colormap[] == fathom().colormap[]  # Fathom's colors
     @test thm.Axis.leftspinecolor[] == thm.Axis.bottomspinecolor[] == thm.Axis.xtickcolor[] == :black
     @test thm.Axis.topspinevisible[] && thm.Axis.rightspinevisible[]  # Fathom's box stays
-    @test all(>=(0.18mm), (thm.linewidth[], thm.patchstrokewidth[], thm.Axis.spinewidth[], thm.Axis.xtickwidth[]))
-    @test thm.markersize[] >= 2mm
+    @test all(==(0.6pt), _strokewidths(thm))
+    @test min(thm.linewidth[], _strokewidths(thm)...) >= 0.18mm
+    @test thm.RainClouds.markersize[] == thm.markersize[] >= 2mm
     @test !haskey(thm[:Ziggurat], :fillalpha)  # Fathom recipes keep fillalpha = 0.5 by design
     pp = fathom(:physical_review, :physics)  # :physics adds its ticks; the sizes stay
     @test pp.fontsize[] == 9pt && pp.Axis.xminorticksvisible[]
 
-    sizes = with_theme(thm) do  # realized sizes, including those inherited from Makie defaults
+    sizes = with_theme(thm) do
         f = Figure()
         @test collect(f.scene.viewport[].widths) == floor.(Int, [85mm, 63.75mm])
-        ax = Axis(f[1, 1]; title = "t", xlabel = "x", ylabel = "y")
-        lines!(ax, 1:3; label = "l")
-        leg = Legend(f[1, 2], ax, "Legend")
-        ax3 = Axis3(f[2, 1]; title = "t")
-        pax = PolarAxis(f[2, 2]; title = "t")
-        hm = heatmap!(Axis(f[3, 1]), rand(3, 3))
-        cb = Colorbar(f[3, 2], hm; label = "c")
-        tx = text!(ax, 0, 0; text = "x")
-        ct = contour!(Axis(f[4, 1]), rand(5, 5); labels = true)
-        tt = tooltip!(ax, 1, 1, "x")
-        to_value.(
-            [
-                ax.titlesize, ax.xlabelsize, ax.ylabelsize, ax.xticklabelsize, ax.yticklabelsize,
-                leg.labelsize, leg.titlesize, ax3.titlesize, ax3.xlabelsize, ax3.xticklabelsize,
-                ax3.zticklabelsize, pax.titlesize, pax.rticklabelsize, pax.thetaticklabelsize,
-                cb.labelsize, cb.ticklabelsize, tx.fontsize, ct.labelsize, tt.fontsize,
-            ]
-        )
+        _textsizes(f)
     end
     @test maximum(sizes) <= 10pt + 1.0e-3
     for fonts in (:sans, :serif, :helvetica)  # capitals and numerals at least 2 mm tall
         @test minimum(sizes) * caps(Fathom.fathomfonts(fonts).regular[]) >= 2mm
     end
+end
+
+@testitem "Science style" setup = [Setup] tags = [:theme, :science] begin
+    using Fathom: pt, mm
+    thm = fathom(:science)
+    base = fathom()
+    @test flat(thm.fonts) == flat(base.fonts)
+    @test flat(thm.palette) == flat(base.palette) && thm.colormap[] == base.colormap[]
+    @test !haskey(thm[:Ziggurat], :fillalpha)
+    ax = thm.Axis
+    @test ax.leftspinevisible[] && ax.rightspinevisible[] && ax.topspinevisible[] && ax.bottomspinevisible[]
+    @test ax.xtickalign[] == ax.ytickalign[] == base.Axis.xtickalign[]
+    @test ax.leftspinecolor[] == base.Axis.leftspinecolor[] && ax.xtickcolor[] == base.Axis.xtickcolor[]
+    @test !ax.xgridvisible[] && !ax.ygridvisible[] && !ax.xminorticksvisible[] && !ax.yminorticksvisible[]
+    @test !haskey(ax, :xautolimitmargin) && !haskey(ax, :yautolimitmargin)
+    @test all(==(0.5pt), _strokewidths(thm))
+    @test thm.linewidth[] == 1pt
+    @test thm.markersize[] == thm.RainClouds.markersize[] == 6pt
+    dark = fathom(:science, :dark)
+    @test flat(dark) == flat(fathom(:dark, :science))
+    @test dark.fontsize[] == 7pt && dark.Axis.leftspinecolor[] == fathom(:dark).Axis.leftspinecolor[]
+    serif = fathom(:science, :serif)
+    @test serif.fontsize[] == 7pt && serif.fonts.regular[] == Fathom.fathomfonts(:serif).regular[]
+    @test fathom(:science; fonts = :helvetica).fonts.regular[] == "TeX Gyre Heros Makie"
+
+    sizes = with_theme(thm) do
+        f = Figure()
+        @test collect(f.scene.viewport[].widths) == floor.(Int, [57mm, 42.75mm])
+        _textsizes(f)
+    end
+    @test minimum(sizes) >= 5pt
+    @test all(s -> isapprox(s, 7pt; atol = 1.0e-3), sizes)
+end
+
+@testitem "PNAS style" setup = [Setup] tags = [:theme, :pnas] begin
+    using Fathom: pt, mm
+    thm = fathom(:pnas)
+    base = fathom()
+    @test flat(thm.fonts) == flat(base.fonts)
+    @test flat(thm.palette) == flat(base.palette) && thm.colormap[] == base.colormap[]
+    @test !haskey(thm[:Ziggurat], :fillalpha)
+    ax = thm.Axis
+    @test ax.leftspinevisible[] && ax.rightspinevisible[] && ax.topspinevisible[] && ax.bottomspinevisible[]
+    @test ax.xtickalign[] == ax.ytickalign[] == base.Axis.xtickalign[]
+    @test ax.leftspinecolor[] == base.Axis.leftspinecolor[] && ax.xtickcolor[] == base.Axis.xtickcolor[]
+    @test thm.fontsize[] == 7pt
+    @test ax.xlabelsize[] == ax.ylabelsize[] == ax.titlesize[] == 8pt
+    ax3 = thm.Axis3
+    @test ax3.xlabelsize[] == ax3.ylabelsize[] == ax3.zlabelsize[] == ax3.titlesize[] == 8pt
+    strokes = _strokewidths(thm)
+    @test all(>=(0.25pt), (thm.linewidth[], strokes...))
+    @test thm.linewidth[] == 1pt && all(==(0.5pt), strokes)
+    @test thm.markersize[] == thm.RainClouds.markersize[] == 6pt
+    @test thm.Legend.patchsize[] == (9pt, 9pt)
+    @test thm.figure_padding[] == 5pt && thm.rowgap[] == thm.colgap[] == 7pt
+    dark = fathom(:pnas, :dark)
+    @test flat(dark) == flat(fathom(:dark, :pnas))
+    @test dark.fontsize[] == 7pt && dark.Axis.leftspinecolor[] == fathom(:dark).Axis.leftspinecolor[]
+    serif = fathom(:pnas, :serif)
+    @test serif.fontsize[] == 7pt && serif.fonts.regular[] == Fathom.fathomfonts(:serif).regular[]
+    @test fathom(:pnas; fonts = :helvetica).fonts.regular[] == "TeX Gyre Heros Makie"
+
+    sizes = with_theme(thm) do
+        f = Figure()
+        @test collect(f.scene.viewport[].widths) == floor.(Int, [87mm, 65.25mm])
+        _textsizes(f)
+    end
+    @test all(s -> 6pt <= s <= 12pt, sizes)
+    @test all(s -> s ≈ 7pt || s ≈ 8pt, Float32.(sizes))
+end
+
+@testitem "Network Neuroscience style" setup = [Setup] tags = [:theme, :network_neuroscience] begin
+    using Fathom: pt, mm
+    thm = fathom(:network_neuroscience)
+    base = fathom()
+    @test thm.fathom.columns[] == (88.9mm, 177.8mm) && thm.fathom.maxheight[] == 254mm
+    @test flat(thm.fonts) == flat(base.fonts)
+    @test flat(thm.palette) == flat(base.palette) && thm.colormap[] == base.colormap[]
+    @test !haskey(thm[:Ziggurat], :fillalpha)
+    ax, ax3 = thm.Axis, thm.Axis3
+    @test ax.leftspinevisible[] && ax.rightspinevisible[] && ax.topspinevisible[] && ax.bottomspinevisible[]
+    @test ax.xtickalign[] == ax.ytickalign[] == base.Axis.xtickalign[]
+    @test ax.leftspinecolor[] == base.Axis.leftspinecolor[] && ax.xtickcolor[] == base.Axis.xtickcolor[]
+    @test thm.fontsize[] == 8pt
+    @test ax.xlabelsize[] == ax.ylabelsize[] == ax.titlesize[] == 9pt
+    @test ax3.xlabelsize[] == ax3.ylabelsize[] == ax3.zlabelsize[] == ax3.titlesize[] == 9pt
+    @test thm.linewidth[] == 1pt && all(==(0.5pt), _strokewidths(thm))
+    @test thm.markersize[] == thm.RainClouds.markersize[] == 6pt
+    @test thm.Legend.patchsize[] == (10pt, 10pt)
+    @test thm.figure_padding[] == 6pt && thm.rowgap[] == thm.colgap[] == 8pt
+    dark = fathom(:network_neuroscience, :dark)
+    @test flat(dark) == flat(fathom(:dark, :network_neuroscience))
+    @test dark.fontsize[] == 8pt && dark.Axis.leftspinecolor[] == fathom(:dark).Axis.leftspinecolor[]
+    serif = fathom(:network_neuroscience, :serif)
+    @test serif.fontsize[] == 8pt && serif.fonts.regular[] == Fathom.fathomfonts(:serif).regular[]
+    @test fathom(:network_neuroscience; fonts = :helvetica).fonts.regular[] == "TeX Gyre Heros Makie"
+
+    sizes = with_theme(thm) do
+        f = Figure()
+        @test collect(f.scene.viewport[].widths) == [336, 252]
+        _textsizes(f)
+    end
+    @test all(s -> 8pt <= s <= 14pt, sizes)
+    @test all(s -> s ≈ 8pt || s ≈ 9pt, Float32.(sizes))
+end
+
+@testitem "Network Neuroscience layouts" setup = [Setup] tags = [:layout, :network_neuroscience] begin
+    using Fathom: pt, mm
+    dims(f) = collect(f.scene.viewport[].widths)
+    with_theme(fathom(:network_neuroscience)) do
+        @test dims(OnePanel()) == [336, 252]
+        @test dims(TwoPanel())[1] == dims(FourPanel())[1] == dims(SixPanel())[1] == 672
+        @test dims(NinePanel())[1] == dims(TwelvePanel())[1] == 672
+        @test_logs TwelvePanel(; size = (177.8mm, 254mm))
+        @test_logs (:warn, r"254") TwelvePanel(; size = (672, 961))
+        f = TwoPanel()
+        Axis.(subdivide(f, 1, 2))
+        addlabels!(f)
+        ls = [l for l in f.content if l isa Label]
+        @test [l.text[] for l in ls] == ["(a)", "(b)"]
+        @test all(l -> l.font[] == :bold && l.fontsize[] ≈ 10pt, ls)
+    end
+end
+
+@testitem "PNAS layouts" setup = [Setup] tags = [:layout, :pnas] begin
+    using Fathom: pt, mm
+    dims(f) = collect(f.scene.viewport[].widths)
+    with_theme(fathom(:pnas)) do
+        @test dims(OnePanel()) == floor.(Int, [87mm, 65.25mm])
+        @test dims(TwoPanel())[1] == dims(FourPanel())[1] == dims(SixPanel())[1] == floor(Int, 178mm)
+        @test dims(NinePanel())[1] == dims(TwelvePanel())[1] == floor(Int, 178mm)
+        @test dims(Figure(size = (114mm, 80mm))) == round.(Int, [114mm, 80mm])
+        @test_logs TwelvePanel(; size = (178mm, 225mm))
+        @test_logs (:warn, r"225") TwelvePanel(; size = (178mm, 226mm))
+        f = TwoPanel()
+        Axis.(subdivide(f, 1, 2))
+        addlabels!(f)
+        ls = [l for l in f.content if l isa Label]
+        @test [l.text[] for l in ls] == ["(a)", "(b)"]
+        @test all(l -> l.font[] == :bold && l.fontsize[] ≈ 10pt, ls)
+    end
+end
+
+@testitem "Science layouts" setup = [Setup] tags = [:layout, :science] begin
+    using Fathom: pt, mm
+    dims(f) = collect(f.scene.viewport[].widths)
+    with_theme(fathom(:science)) do
+        @test dims(OnePanel()) == floor.(Int, [57mm, 42.75mm])
+        @test dims(TwoPanel())[1] == dims(FourPanel())[1] == dims(SixPanel())[1] == floor(Int, 121mm)
+        @test dims(NinePanel())[1] == dims(TwelvePanel())[1] == floor(Int, 184mm)
+        @test dims(OnePanel(; width = 360.5))[1] == floor(Int, 121mm)
+        @test_throws ArgumentError OnePanel(; width = 0)
+        @test_logs TwelvePanel(; scale = 2)
+        f = NinePanel()
+        Axis.(subdivide(f, 1, 3))
+        addlabels!(f)
+        ls = [l for l in f.content if l isa Label]
+        @test [l.text[] for l in ls] == ["A", "B", "C"]
+        @test all(l -> l.font[] == :bold && l.fontsize[] ≈ 10pt, ls)
+    end
+    @test Fathom._default_label(1; upper = true) == "(A)"
+    @test Fathom._default_label(26; upper = true, parens = false) == "Z"
+    @test Fathom._default_label(27; upper = true, parens = false) == "AA"
 end
 
 @testitem "Physical Review layouts" setup = [Setup] tags = [:layout, :physical_review] begin
@@ -348,22 +511,6 @@ end
         save("./colormaps/$name.svg", c)
     end
     @test_nowarn freeze!(f)
-end
-
-@testitem "Physical Review demo" setup = [Setup] tags = [:demo, :physical_review] begin
-    with_theme(fathom(:physical_review)) do
-        f = Fathom.demofigure()
-        w, h = size(f.scene)
-        resize!(f, w, round(Int, 1.25h))  # 170 by 212 mm: no height limit, and 9 pt text needs taller rows
-        save(joinpath(@__DIR__, "demos", "physical_review.png"), f, px_per_unit = 5)
-    end
-end
-
-@testitem "Nature demo" setup = [Setup] tags = [:demo, :nature] begin
-    with_theme(fathom(:nature)) do
-        f = @test_logs (:warn, r"170") match_mode = :any Fathom.demofigure()  # TwelvePanel: 182.8 mm tall
-        save(joinpath(@__DIR__, "demos", "nature.png"), f, px_per_unit = 5)
-    end
 end
 
 @testitem "Seethrough" setup = [Setup] begin
@@ -740,7 +887,7 @@ end
     @test near(shifted(dx = 5, dy = -3) .- shifted(), (5, 5, -3, -3); atol = 0.5)
 
     # The demos: twelve letters, inside the figure and clear of all text
-    for thm in (fathom(), fathom(:nature), fathom(:physical_review))
+    for thm in (fathom(), fathom(:nature), fathom(:physical_review), fathom(:science), fathom(:pnas), fathom(:network_neuroscience))
         with_theme(thm) do
             f = Fathom.demofigure()
             @test length(letters(f)) == 12
@@ -933,6 +1080,48 @@ end
                 f = Figure(size = (85mm, 70mm))
                 trace!(Axis(f[1, 1]; title = "Rate", ylabel = "Hz"))
                 trace!(Axis(f[1, 2]; ylabel = "Energy (meV)"))
+                g = GridLayout(f[2, 1:2])
+                for j in 1:2
+                    trace!(Axis(g[1, j]; xlabel = "Time (s)", yticklabelsvisible = j == 1))
+                end
+                addlabels!(f; edge = EDGE[])
+                f
+            end
+            return f, 4
+        end,
+        "science" => function ()
+            f = with_theme(fathom(:science)) do
+                f = FourPanel()
+                trace!(Axis(f[1, 1]; title = "Rate", ylabel = "Frequency (Hz)"))
+                trace!(Axis(f[1, 2]; ylabel = "Pressure (MPa)"))
+                g = GridLayout(f[2, 1:2])
+                for j in 1:2
+                    trace!(Axis(g[1, j]; xlabel = "Time (s)", yticklabelsvisible = j == 1))
+                end
+                addlabels!(f; edge = EDGE[])
+                f
+            end
+            return f, 4
+        end,
+        "pnas" => function ()
+            f = with_theme(fathom(:pnas)) do
+                f = Figure(size = (87mm, 70mm))
+                trace!(Axis(f[1, 1]; title = "Response", ylabel = "Rate (Hz)"))
+                trace!(Axis(f[1, 2]; ylabel = "Voltage (mV)"))
+                g = GridLayout(f[2, 1:2])
+                for j in 1:2
+                    trace!(Axis(g[1, j]; xlabel = "Time (s)", yticklabelsvisible = j == 1))
+                end
+                addlabels!(f; edge = EDGE[])
+                f
+            end
+            return f, 4
+        end,
+        "network neuroscience" => function ()
+            f = with_theme(fathom(:network_neuroscience)) do
+                f = Figure(size = (88.9mm, 70mm))
+                trace!(Axis(f[1, 1]; title = "Response", ylabel = "Firing rate (Hz)"))
+                trace!(Axis(f[1, 2]; ylabel = "Correlation"))
                 g = GridLayout(f[2, 1:2])
                 for j in 1:2
                     trace!(Axis(g[1, j]; xlabel = "Time (s)", yticklabelsvisible = j == 1))

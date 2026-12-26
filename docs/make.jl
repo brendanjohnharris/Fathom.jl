@@ -23,6 +23,7 @@ makedocs(;
     format,
     pages = [
         "Home" => "index.md",
+        "Journal styles" => "journals.md",
         "Colormaps" => "colors.md",
         "Utilities" => "utilities.md",
         "Layouts" => "layouts.md",

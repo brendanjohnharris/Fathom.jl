@@ -13,7 +13,8 @@ function _panels(args...; height = 270, width = 720, scale = 1.0, kwargs...)
     dims = (width, height)
     columns = _fathomkey(nothing, :columns, nothing)
     if columns !== nothing
-        columnwidth = width <= 360 ? first(columns) : last(columns)
+        width > 0 || throw(ArgumentError("Panel width must be positive"))
+        columnwidth = columns[Int(min(cld(width, 360), length(columns)))]
         dims = dims .* (columnwidth / width)
     end
     f = Figure(args...; size = _floorsize(dims .* scale), kwargs...)
@@ -99,16 +100,17 @@ function subdivide(f, sz::Tuple{Int, Int})
 end
 
 """
-    _default_label(i::Integer; parens = true)
+    _default_label(i::Integer; parens = true, upper = false)
 
 Return the panel label for the 1-based index `i` in the sequence `(a), (b), …, (z), (aa), (ab), …`.
-Set `parens = false` to omit the parentheses.
+Set `parens = false` to omit the parentheses and `upper = true` for capital letters.
 """
-function _default_label(i::Integer; parens::Bool = true)
+function _default_label(i::Integer; parens::Bool = true, upper::Bool = false)
+    a = upper ? 'A' : 'a'
     s = ""
     while i > 0
         i, r = divrem(i - 1, 26)
-        s = string(Char('a' + r), s)
+        s = string(Char(a + r), s)
     end
     return parens ? "($s)" : s
 end
@@ -139,7 +141,8 @@ saved, so panels added or edited after `addlabels!` count.
 - `gridpositions`: An iterator of `GridPosition`s as produced by e.g. [`subdivide`](@ref).
 - `f`: The figure associated with the grid positions (optional)
 - `text`: An iterator of strings or a function of the panel index. Labels default to
-  `(a), (b), …` or `a, b, …` for figures built under `:nature`.
+  `(a), (b), …`, including under `:physical_review`, `:pnas` and `:network_neuroscience`.
+  Figures built under `:nature` use `a, b, …` and those under `:science` use `A, B, …`.
 - `dx`, `dy`: The horizontal and vertical shift of each letter from its placed position, in
   figure units (positive `dx` rightward, positive `dy` upward; defaults `0`, `0`). A scalar
   applies to every letter; a tuple/vector applies element-wise to letters `(a), (b), …` and
@@ -148,7 +151,8 @@ saved, so panels added or edited after `addlabels!` count.
   sets its left edge at the panel's outer edge, over the y-axis label or a label beside a
   nested group, as in most Nature figures.
 - `fontsize`: Defaults to the panel label size of the theme the figure was built under
-  (8 pt for `:nature`, 10 pt for `:physical_review`), otherwise `1.2 * fathomfontsize()`.
+  (8 pt for `:nature`, 10 pt for `:physical_review`, `:science`, `:pnas` and `:network_neuroscience`),
+  otherwise `1.2 * fathomfontsize()`.
 - `allowedblocks`: The block types that count as panels (defaults to `[Axis, Axis3,
   PolarAxis]`).
 - `kwargs`: Keyword arguments to be passed to the `Label` function.
@@ -174,7 +178,10 @@ function addlabels!(
     n = length(gridpositions)
 
     if isnothing(text)
-        text = _default_label.(1:n; parens = _fathomkey(f.scene, :panelparens, true))
+        text = _default_label.(
+            1:n; parens = _fathomkey(f.scene, :panelparens, true),
+            upper = _fathomkey(f.scene, :panelupper, false)
+        )
     end
     if text isa Function
         text = text.(1:n)
@@ -267,7 +274,8 @@ Add panel letters to a figure, automatically searching for blocks to label.
 ## Arguments
 - `f`: The figure to add labels to.
 - `text`: An iterator of strings or a function of the panel index. Labels default to
-  `(a), (b), …` or `a, b, …` for figures built under `:nature`.
+  `(a), (b), …`, including under `:physical_review`, `:pnas` and `:network_neuroscience`.
+  Figures built under `:nature` use `a, b, …` and those under `:science` use `A, B, …`.
 - `dims`: The order in which labels are incremented; `1` increments down each column first
   (column-major), `2` increments along each row first (row-major; default). Panels in a
   nested layout are lettered together, in the same order within the layout.
